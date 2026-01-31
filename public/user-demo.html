@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>草莓 - 拼豆底稿生成器</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        [v-cloak] {
+            display: none;
+        }
+
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+
+        .aspect-pixel {
+            aspect-ratio: 1 / 1;
+        }
+
+        /* 模拟拼豆网格背景 */
+        .bead-grid {
+            background-image: radial-gradient(#e5e7eb 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+
+        /* 侧边栏动画 */
+        #sidebar {
+            transition: transform 0.3s ease-in-out;
+        }
+
+        .sidebar-open #sidebar {
+            transform: translateX(0);
+        }
+
+        .sidebar-closed #sidebar {
+            transform: translateX(-100%);
+        }
+
+        @media (min-width: 768px) {
+            #sidebar {
+                transform: translateX(0) !important;
+            }
+        }
+    </style>
+</head>
+
+<body class="bg-slate-50 text-slate-900 font-sans h-screen flex flex-col overflow-hidden sidebar-closed">
+
+    <!-- 1. 权限校验锁屏 (AccessCode Required) -->
+    <div id="auth-overlay" class="fixed inset-0 z-[100] bg-white flex items-center justify-center p-6 hidden">
+        <div class="max-w-sm w-full space-y-6 text-center">
+            <div
+                class="w-20 h-20 bg-pink-100 text-pink-500 rounded-3xl flex items-center justify-center mx-auto shadow-sm">
+                <i data-lucide="lock" class="w-10 h-10"></i>
+            </div>
+            <div>
+                <h1 class="text-2xl font-black italic">Pixel<span class="text-pink-500">Bead</span></h1>
+                <p class="text-slate-500 text-sm mt-2">请输入您的邀请码以开始创作</p>
+            </div>
+            <div class="space-y-3">
+                <input type="text" id="code-input" placeholder="输入 10 位权限码"
+                    class="w-full px-5 py-4 bg-slate-100 border-none rounded-2xl text-center font-mono font-bold tracking-widest focus:ring-2 focus:ring-pink-500 outline-none">
+                <button onclick="verifyCode()"
+                    class="w-full bg-slate-900 text-white py-4 rounded-2xl font-bold shadow-xl active:scale-95 transition-transform">
+                    进入系统
+                </button>
+                <p class="text-[10px] text-slate-400">没有邀请码？请联系您的推广员获取</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- 2. 主导航栏 -->
+    <header class="bg-white border-b border-slate-100 px-4 py-3 flex items-center justify-between shrink-0 z-40">
+        <div class="flex items-center space-x-2">
+            <button onclick="toggleSidebar()" class="p-1 text-slate-500 md:hidden">
+                <i data-lucide="menu" class="w-6 h-6"></i>
+            </button>
+            <div class="w-8 h-8 bg-pink-500 rounded-lg flex items-center justify-center text-white">
+                <i data-lucide="strawberry" class="w-5 h-5"></i>
+            </div>
+            <div class="hidden xs:block">
+                <h2 class="text-sm font-black leading-tight">草莓</h2>
+                <p class="text-[10px] text-slate-400">拼豆底稿生成器</p>
+            </div>
+        </div>
+        <div class="flex items-center space-x-3">
+            <div class="bg-slate-100 px-3 py-1.5 rounded-full flex items-center space-x-2">
+                <i data-lucide="database" class="w-3 h-3 text-slate-400"></i>
+                <span id="quota-display" class="text-xs font-bold text-slate-600">10</span>
+            </div>
+            <button onclick="toggleSidebar()" class="p-2 text-slate-400">
+                <i data-lucide="history" class="w-5 h-5"></i>
+            </button>
+        </div>
+    </header>
+
+    <div class="flex-1 flex overflow-hidden relative">
+
+        <!-- 移动端侧边栏遮罩 -->
+        <div id="sidebar-overlay" onclick="toggleSidebar()" class="fixed inset-0 bg-slate-900/40 z-40 md:hidden hidden">
+        </div>
+
+        <!-- 3. 左侧侧边栏 (任务队列与历史记录) -->
+        <aside id="sidebar"
+            class="fixed inset-y-0 left-0 w-72 bg-white border-r border-slate-100 flex flex-col shrink-0 z-50 md:relative md:translate-x-0">
+            <!-- 移动端关闭按钮 -->
+            <div class="p-4 flex justify-between items-center md:hidden border-b border-slate-50">
+                <span class="text-sm font-bold">历史记录</span>
+                <button onclick="toggleSidebar()" class="p-1 text-slate-400">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="p-4 border-b border-slate-50">
+                <button onclick="triggerUpload()"
+                    class="w-full bg-indigo-600 text-white py-3 rounded-xl text-sm font-bold flex items-center justify-center space-x-2 shadow-lg shadow-indigo-100 active:scale-95 transition-transform">
+                    <i data-lucide="upload-cloud" class="w-4 h-4"></i>
+                    <span>上传新图片</span>
+                </button>
+            </div>
+
+            <div class="flex-1 overflow-y-auto p-4 space-y-4 no-scrollbar">
+                <h3 class="text-[10px] font-black text-slate-400 uppercase tracking-widest">历史与队列</h3>
+                <div id="history-list" class="space-y-3">
+                    <div class="text-center py-10 opacity-30">
+                        <i data-lucide="image" class="w-8 h-8 mx-auto mb-2"></i>
+                        <p class="text-xs">暂无记录</p>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- 4. 主编辑区 -->
+        <main class="flex-1 bg-slate-50 flex flex-col md:flex-row overflow-hidden relative">
+
+            <!-- 编辑器画布区 -->
+            <div class="flex-1 flex flex-col p-4 md:p-8 overflow-hidden items-center justify-center relative">
+
+                <!-- 初始上传占位 -->
+                <div id="upload-placeholder"
+                    class="w-full max-w-xl aspect-[4/3] border-2 border-dashed border-slate-200 rounded-3xl flex flex-col items-center justify-center bg-white hover:border-indigo-400 transition-colors cursor-pointer"
+                    onclick="triggerUpload()">
+                    <div
+                        class="w-12 h-12 md:w-16 md:h-16 bg-indigo-50 text-indigo-500 rounded-full flex items-center justify-center mb-4">
+                        <i data-lucide="plus" class="w-6 h-6 md:w-8 md:h-8"></i>
+                    </div>
+                    <p class="font-bold text-slate-700 text-sm md:text-base">点击上传或拖拽图片</p>
+                    <p class="text-[10px] md:text-xs text-slate-400 mt-2">支持 JPG、PNG 格式</p>
+                </div>
+
+                <!-- 拼豆编辑器核心区 -->
+                <div id="editor-workspace" class="hidden w-full h-full flex flex-col items-center">
+                    <div
+                        class="flex-1 w-full bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden relative flex items-center justify-center bead-grid">
+                        <img id="active-image" src="" class="max-w-full max-h-full object-contain opacity-80"
+                            style="image-rendering: pixelated;">
+                        <div class="absolute inset-0 pointer-events-none opacity-20 bead-grid"></div>
+                    </div>
+
+                    <!-- 移动端参数触发按钮 -->
+                    <div class="w-full py-4 flex justify-between items-center md:hidden">
+                        <button onclick="toggleParams()"
+                            class="bg-white px-4 py-2 rounded-lg text-xs font-bold border border-slate-200 flex items-center space-x-2">
+                            <i data-lucide="sliders" class="w-4 h-4"></i>
+                            <span>参数调整</span>
+                        </button>
+                        <button
+                            class="bg-indigo-600 text-white px-6 py-2 rounded-lg text-xs font-bold shadow-lg">下载底稿</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右侧参数设置区 (移动端改为抽屉) -->
+            <aside id="params-panel"
+                class="fixed md:relative inset-y-0 right-0 w-72 md:w-80 bg-white border-l border-slate-100 flex flex-col shrink-0 p-6 overflow-y-auto transform translate-x-full md:translate-x-0 transition-transform duration-300 z-50">
+                <div class="flex justify-between items-center md:hidden mb-6">
+                    <span class="font-bold">参数设置</span>
+                    <button onclick="toggleParams()" class="p-1 text-slate-400">
+                        <i data-lucide="x" class="w-5 h-5"></i>
+                    </button>
+                </div>
+
+                <div class="space-y-8">
+                    <!-- 工作模式 -->
+                    <div>
+                        <label
+                            class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3 block">工作模式</label>
+                        <div class="grid grid-cols-2 gap-2 bg-slate-50 p-1 rounded-xl">
+                            <button
+                                class="bg-white shadow-sm text-indigo-600 text-xs font-bold py-2 rounded-lg">自动优化</button>
+                            <button class="text-slate-500 text-xs font-bold py-2 rounded-lg">手动编辑</button>
+                        </div>
+                    </div>
+
+                    <!-- 参数设置 -->
+                    <div>
+                        <div class="flex justify-between items-end mb-4">
+                            <label
+                                class="text-[10px] font-black text-slate-400 uppercase tracking-widest block">参数设置</label>
+                            <span class="text-[10px] font-bold text-slate-400">158 × 158</span>
+                        </div>
+                        <div class="space-y-6">
+                            <div class="space-y-2">
+                                <div class="flex justify-between text-xs font-bold">
+                                    <span class="text-slate-600 text-[11px]">横轴切割 (10-300)</span>
+                                    <span class="text-indigo-600">158</span>
+                                </div>
+                                <input type="range"
+                                    class="w-full accent-indigo-600 h-1.5 bg-slate-100 rounded-lg appearance-none cursor-pointer">
+                            </div>
+                            <div class="space-y-2">
+                                <div class="flex justify-between text-xs font-bold">
+                                    <span class="text-slate-600 text-[11px]">颜色合并 (0-100)</span>
+                                    <span class="text-indigo-600">30</span>
+                                </div>
+                                <input type="range"
+                                    class="w-full accent-indigo-600 h-1.5 bg-slate-100 rounded-lg appearance-none cursor-pointer">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 处理模式 -->
+                    <div>
+                        <label
+                            class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3 block">处理模式</label>
+                        <select
+                            class="w-full bg-slate-50 border-none rounded-xl p-3 text-sm font-bold text-slate-700 focus:ring-2 focus:ring-indigo-500">
+                            <option>卡通 (主色)</option>
+                            <option>写实 (渐变)</option>
+                            <option>极简 (纯色)</option>
+                        </select>
+                    </div>
+
+                    <button
+                        class="w-full bg-indigo-600 text-white py-4 rounded-2xl font-black shadow-xl shadow-indigo-100 hover:scale-[1.02] active:scale-95 transition-all">
+                        更新并下载
+                    </button>
+                </div>
+            </aside>
+        </main>
+    </div>
+
+    <!-- 5. 处理方式弹窗 -->
+    <div id="upload-dialog"
+        class="fixed inset-0 z-[110] bg-slate-900/60 backdrop-blur-sm hidden items-center justify-center p-6">
+        <div
+            class="bg-white rounded-3xl max-w-sm w-full p-6 md:p-8 shadow-2xl scale-95 transition-transform duration-300">
+            <h3 class="text-lg font-black text-center mb-6">处理方式</h3>
+            <div class="space-y-4">
+                <button onclick="submitTask('ai')"
+                    class="w-full p-4 rounded-2xl bg-indigo-50 border-2 border-indigo-100 hover:border-indigo-500 text-left group transition-all">
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="font-black text-indigo-950 text-sm">AI 智能简化</span>
+                        <span class="bg-indigo-600 text-white text-[9px] px-2 py-0.5 rounded font-bold uppercase">1
+                            额度</span>
+                    </div>
+                    <p class="text-[10px] text-indigo-600/70">自动卡通化，合并杂色，适合零基础制作。</p>
+                </button>
+                <button onclick="submitTask('direct')"
+                    class="w-full p-4 rounded-2xl bg-slate-50 border-2 border-transparent hover:border-slate-300 text-left transition-all">
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="font-black text-slate-800 text-sm">直接生成拼豆</span>
+                        <span
+                            class="bg-slate-200 text-slate-500 text-[9px] px-2 py-0.5 rounded font-bold uppercase">免费</span>
+                    </div>
+                    <p class="text-[10px] text-slate-400">保留细节，手动在编辑器中调整参数。</p>
+                </button>
+                <button onclick="closeUploadDialog()"
+                    class="w-full text-xs text-slate-400 font-bold py-2 mt-2">取消</button>
+            </div>
+        </div>
+    </div>
+
+    <input type="file" id="file-input" class="hidden" accept="image/*" onchange="handleFileSelect(event)">
+
+    <script>
+        lucide.createIcons();
+        const state = {
+            accessCode: localStorage.getItem('accessCode'),
+            quota: 10,
+            history: [],
+            activeImage: null
+        };
+
+        window.onload = () => {
+            if (!state.accessCode) {
+                document.getElementById('auth-overlay').classList.remove('hidden');
+            } else {
+                renderHistory();
+            }
+        };
+
+        // 侧边栏切换 (移动端)
+        function toggleSidebar() {
+            const body = document.body;
+            const overlay = document.getElementById('sidebar-overlay');
+            if (body.classList.contains('sidebar-closed')) {
+                body.classList.replace('sidebar-closed', 'sidebar-open');
+                overlay.classList.remove('hidden');
+            } else {
+                body.classList.replace('sidebar-open', 'sidebar-closed');
+                overlay.classList.add('hidden');
+            }
+        }
+
+        // 参数面板切换 (移动端)
+        function toggleParams() {
+            const panel = document.getElementById('params-panel');
+            panel.classList.toggle('translate-x-full');
+        }
+
+        function verifyCode() {
+            const val = document.getElementById('code-input').value.trim();
+            if (val.length === 10) {
+                localStorage.setItem('accessCode', val);
+                state.accessCode = val;
+                document.getElementById('auth-overlay').classList.add('hidden');
+            }
+        }
+
+        function triggerUpload() {
+            document.getElementById('file-input').click();
+        }
+
+        function handleFileSelect(e) {
+            if (e.target.files && e.target.files[0]) {
+                document.getElementById('upload-dialog').classList.remove('hidden');
+                document.getElementById('upload-dialog').classList.add('flex');
+            }
+        }
+
+        function closeUploadDialog() {
+            document.getElementById('upload-dialog').classList.add('hidden');
+            document.getElementById('upload-dialog').classList.remove('flex');
+            document.getElementById('file-input').value = '';
+        }
+
+        function submitTask(type) {
+            closeUploadDialog();
+            const id = Date.now();
+            const newItem = {
+                id,
+                type,
+                status: type === 'ai' ? 'PROCESSING' : 'READY',
+                thumbnail: 'https://images.unsplash.com/photo-1550684848-fac1c5b4e853?w=200&q=80',
+                time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            };
+
+            state.history.unshift(newItem);
+            renderHistory();
+
+            // 自动关闭侧边栏方便用户查看进度
+            if (window.innerWidth < 768) {
+                setTimeout(toggleSidebar, 500);
+            }
+
+            if (type === 'ai') {
+                simulatePolling(id);
+            } else {
+                selectImage(id);
+            }
+        }
+
+        function simulatePolling(id) {
+            setTimeout(() => {
+                const item = state.history.find(h => h.id === id);
+                if (item) {
+                    item.status = 'READY';
+                    item.thumbnail = 'https://images.unsplash.com/photo-1620641788421-7a1c342ea42e?w=200&q=80';
+                    state.quota -= 1;
+                    document.getElementById('quota-display').innerText = state.quota;
+                    renderHistory();
+                }
+            }, 5000);
+        }
+
+        function renderHistory() {
+            const list = document.getElementById('history-list');
+            if (state.history.length === 0) return;
+
+            list.innerHTML = state.history.map(item => `
+                <div onclick="${item.status === 'READY' ? `selectImage(${item.id})` : ''}"
+                    class="group relative bg-white p-2 rounded-2xl border ${state.activeImage === item.id ? 'border-indigo-500 ring-2 ring-indigo-50' : 'border-slate-100'} cursor-pointer hover:shadow-md transition-all">
+                    <div class="flex space-x-3 items-center">
+                        <div class="w-12 h-12 rounded-xl overflow-hidden bg-slate-100 relative shrink-0">
+                            <img src="${item.thumbnail}" class="w-full h-full object-cover ${item.status === 'PROCESSING' ? 'blur-sm grayscale' : ''}">
+                            ${item.status === 'PROCESSING' ? `
+                                <div class="absolute inset-0 flex items-center justify-center">
+                                    <i data-lucide="loader-2" class="w-5 h-5 text-indigo-600 animate-spin"></i>
+                                </div>
+                            ` : ''}
+                        </div>
+                        <div class="flex-1 min-w-0">
+                            <div class="flex justify-between items-start">
+                                <span class="text-[9px] font-black uppercase ${item.type === 'ai' ? 'text-indigo-500' : 'text-slate-400'}">${item.type === 'ai' ? 'AI 优化' : '直传原图'}</span>
+                                <span class="text-[8px] text-slate-300">${item.time}</span>
+                            </div>
+                            <div class="flex items-center mt-0.5">
+                                <span class="text-[10px] font-bold ${item.status === 'READY' ? 'text-green-500' : 'text-amber-500'}">
+                                    ${item.status === 'READY' ? '可编辑' : '生成中...'}
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+            lucide.createIcons();
+        }
+
+        function selectImage(id) {
+            const item = state.history.find(h => h.id === id);
+            if (!item || item.status !== 'READY') return;
+
+            state.activeImage = id;
+            renderHistory();
+
+            document.getElementById('upload-placeholder').classList.add('hidden');
+            document.getElementById('editor-workspace').classList.remove('hidden');
+
+            document.getElementById('active-image').src = item.thumbnail;
+
+            // 移动端选中后自动收起侧边栏
+            if (window.innerWidth < 768 && !document.body.classList.contains('sidebar-closed')) {
+                toggleSidebar();
+            }
+        }
+    </script>
+</body>
+
+</html>

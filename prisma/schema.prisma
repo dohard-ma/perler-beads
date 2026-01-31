@@ -1,0 +1,82 @@
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// 1. 管理员：区分系统管理员与推广员
+model Admin {
+  id           Int      @id @default(autoincrement())
+  username     String   @unique
+  passwordHash String
+  name         String?
+  // SYSTEM_ADMIN (系统管理员), PROMOTER (推广员)
+  role         String   @default("PROMOTER")
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  createdCodes AccessCode[] // 关联：推广员发放的码
+}
+
+// 2. 权限码：用户唯一的准入凭证
+model AccessCode {
+  id         Int       @id @default(autoincrement())
+  code       String    @unique // NanoID (10-12位)
+  totalQuota Int       @default(10) // 总额度
+  usedQuota  Int       @default(0) // 已消耗
+  lastUsedAt DateTime? // 用于静默截流判断
+  isActive   Boolean   @default(true)
+  note       String?   @db.Text // 管理员备注（给谁的码）
+
+  adminId   Int
+  createdBy Admin @relation(fields: [adminId], references: [id])
+
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  logs      GenerationLog[]
+}
+
+// 3. 风格配置：仅系统管理员可改，带版本快照逻辑
+model Style {
+  id             Int      @id @default(autoincrement())
+  name           String
+  prompt         String   @db.Text
+  negativePrompt String?  @db.Text
+  version        Int      @default(1) // 管理员感知：手动升级版本号
+  displayOrder   Int      @default(0)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  logs GenerationLog[]
+}
+
+// 4. 系统配置：存放全局变量（如限流时间）
+model SystemConfig {
+  id          Int      @id @default(autoincrement())
+  key         String   @unique // 如 "GLOBAL_WAIT_TIME"
+  value       String // 如 "15"
+  description String?
+  updatedAt   DateTime @updatedAt
+}
+
+// 5. 生成日志：用于审计与对比
+model GenerationLog {
+  id              Int @id @default(autoincrement())
+  codeId          Int
+  styleId         Int
+  snapshotVersion Int // 关键：记录生成时的 Style.version
+
+  inputImageUrl  String?  @db.Text
+  outputImageUrl String?  @db.Text
+  status         String // SUCCESS, FAILED, PROCESSING
+  ipAddress      String?
+  createdAt      DateTime @default(now())
+
+  code  AccessCode @relation(fields: [codeId], references: [id])
+  style Style      @relation(fields: [styleId], references: [id])
+}

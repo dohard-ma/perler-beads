@@ -1,0 +1,9 @@
+---
+description:
+globs:
+alwaysApply: true
+---
+
+- 使用中文回答问题。
+
+- 使用 pnpm
